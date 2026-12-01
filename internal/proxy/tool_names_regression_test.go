@@ -5,9 +5,88 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestExperimentalToolSearchContinuation(t *testing.T) {
+	t.Parallel()
+	const tools = `[{"name":"ToolSearch","input_schema":{"type":"object"}},{"name":"WebSearch","input_schema":{"type":"object"}}]`
+	const question = `{"role":"user","content":"Find the web search tool"}`
+	const searchCall = `{"type":"tool_use","id":"toolu_1","name":"ToolSearch","input":{}}`
+	const result = `{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"tool_reference","tool_name":"WebSearch"}]}]}`
+	const stream = "event: content_block_start\n" +
+		`data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_2","name":"WebSearch","input":{}}}` + "\n\n" +
+		"event: message_stop\n" + `data: {"type":"message_stop"}` + "\n\n"
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Tools    []struct{ Name string }
+			Messages []json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if len(request.Tools) != 2 || request.Tools[0].Name != "ToolSearch" || request.Tools[1].Name != "WebSearch" {
+			t.Errorf("unexpected upstream declarations: %+v", request.Tools)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch len(request.Messages) {
+		case 1:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"role":"assistant","content":[`+searchCall+`],"usage":{"input_tokens":3,"output_tokens":2}}`)
+		case 3:
+			wantHistory := []string{`{"role":"assistant","content":[` + searchCall + `]}`, result}
+			for i, want := range wantHistory {
+				if !reflect.DeepEqual(decodeBody(t, request.Messages[i+1]), decodeBody(t, []byte(want))) {
+					t.Errorf("unexpected upstream history: %s", request.Messages[i+1])
+				}
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, stream)
+		default:
+			t.Errorf("unexpected upstream message count: %d", len(request.Messages))
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer upstream.Close()
+	server := newTestServer(t, upstream.URL, 4096)
+	send := func(messages string, streaming bool) *httptest.ResponseRecorder {
+		streamOption := ""
+		if streaming {
+			streamOption = `,"stream":true`
+		}
+		body := `{"model":"claude-test","max_tokens":64,"tools":` + tools + `,"messages":[` + messages + `]` + streamOption + `}`
+		req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
+		req.Header.Set("x-api-key", "experimental-downstream-key")
+		rec := httptest.NewRecorder()
+		server.routes().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		return rec
+	}
+	first := send(question, false)
+	var assistant struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(first.Body.Bytes(), &assistant); err != nil {
+		t.Fatal(err)
+	}
+	history, err := json.Marshal(assistant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := send(question+","+string(history)+","+result, true)
+	if second.Body.String() != stream {
+		t.Fatalf("unexpected downstream stream: %s", second.Body.String())
+	}
+}
 
 // These names reproduced the upstream extra-usage 400 on 2026-10-24. Keep this
 // fixture in tests only: the relay does not maintain an upstream tool blacklist.

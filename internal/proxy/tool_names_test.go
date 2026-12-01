@@ -8,6 +8,51 @@ import (
 	"testing"
 )
 
+func TestToolSearchPreservesAllCallerNames(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		extraTool string
+		history   string
+	}{
+		{name: "client search", extraTool: `{"name":"ToolSearch"}`},
+		{name: "server regex", extraTool: `{"type":"tool_search_tool_regex_20251119","name":"tool_search_tool_regex"}`},
+		{name: "server bm25", extraTool: `{"type":"tool_search_tool_bm25_20251119","name":"tool_search_tool_bm25"}`},
+		{name: "deferred tool", extraTool: `{"name":"Fetch","defer_loading":true}`},
+		{name: "deferred custom tool", extraTool: `{"name":"Fetch","custom":{"defer_loading":true}}`},
+		{name: "deferred toolset", extraTool: `{"type":"mcp_toolset","default_config":{"defer_loading":true}}`},
+		{name: "deferred member", extraTool: `{"type":"computer_toolset_20260801","configs":{"computer":{"defer_loading":true}}}`},
+		{name: "direct reference", history: `{"role":"user","content":[{"type":"tool_reference","tool_name":"WebSearch"}]}`},
+		{name: "client search result", history: `{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":[{"type":"tool_reference","tool_name":"WebSearch"}]}]}`},
+		{name: "server search result", history: `{"role":"assistant","content":[{"type":"tool_search_tool_result","tool_use_id":"srvtoolu_1","content":{"type":"tool_search_tool_search_result","tool_references":[{"type":"tool_reference","tool_name":"WebSearch"}]}}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tools := `{"name":"WebSearch"},{"name":"mcp__WebSearch"}`
+			if tc.extraTool != "" {
+				tools += "," + tc.extraTool
+			}
+			body := []byte(`{"tools":[` + tools + `], "tool_choice":{"type":"tool","name":"WebSearch"},"messages":[` + tc.history + `]}`)
+			got, changed, names, err := normalizeTestToolNames(t, body)
+			if err != nil || changed != 0 || len(names) != 0 || !bytes.Equal(got, body) {
+				t.Fatalf("changed=%d names=%v error=%v body=%s", changed, names, err, got)
+			}
+		})
+	}
+}
+
+func TestToolSearchDetectionIgnoresUserContent(t *testing.T) {
+	t.Parallel()
+	body := parseTestRequest(t, []byte(`{
+		"tools":[{"name":"WebSearch","defer_loading":false,"input_schema":{"properties":{"defer_loading":{"default":true}}}}],
+		"messages":[{"role":"assistant","content":[{"type":"tool_use","name":"WebSearch","input":{"type":"tool_reference","tool_name":"ToolSearch"}}]},
+			{"role":"user","content":[{"type":"tool_result","content":[{"type":"text","text":"tool_reference"}]}]}]
+	}`))
+	tool := body.root["tools"].([]any)[0].(map[string]any)
+	if declaresToolSearch(tool) || hasToolSearchHistory(body.root["messages"].([]any)) {
+		t.Fatal("ordinary web search was classified as tool search")
+	}
+}
+
 func TestNormalizeExperimentalToolNamesUpdatesDeclarationsAndReferences(t *testing.T) {
 	t.Parallel()
 	body := []byte(`{

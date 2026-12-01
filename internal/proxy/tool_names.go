@@ -37,6 +37,10 @@ func normalizeExperimentalToolNames(body *requestBody) (int, toolNameMapping, er
 		if err != nil {
 			return 0, nil, err
 		}
+		messages, _ := root["messages"].([]any)
+		if len(renamed) == 0 || hasToolSearchHistory(messages) {
+			return 0, nil, nil
+		}
 		for _, raw := range tools {
 			tool, ok := raw.(map[string]any)
 			if !ok {
@@ -88,11 +92,13 @@ func experimentalToolAliases(tools []any) (map[string]string, error) {
 	// A caller can also declare a name that happens to match a generated alias.
 	used := make(map[string]struct{}, len(tools))
 	var customNames []string
+	toolSearch := false
 	for _, raw := range tools {
 		tool, ok := raw.(map[string]any)
 		if !ok {
 			continue
 		}
+		toolSearch = toolSearch || declaresToolSearch(tool)
 		name, _ := tool["name"].(string)
 		if name == "" {
 			continue
@@ -110,6 +116,10 @@ func experimentalToolAliases(tools []any) (map[string]string, error) {
 			continue
 		}
 		customNames = append(customNames, name)
+	}
+	if toolSearch {
+		// Search results can reference any declaration in this request.
+		return nil, nil
 	}
 
 	renamed := make(map[string]string, len(customNames))
@@ -144,6 +154,54 @@ func experimentalToolAliases(tools []any) (map[string]string, error) {
 		}
 	}
 	return renamed, nil
+}
+
+func declaresToolSearch(tool map[string]any) bool {
+	kind, _ := tool["type"].(string)
+	if strings.HasPrefix(kind, "tool_search_tool_") || tool["name"] == "ToolSearch" || tool["defer_loading"] == true {
+		return true
+	}
+	custom, _ := tool["custom"].(map[string]any)
+	if custom["defer_loading"] == true {
+		return true
+	}
+	if kind == "mcp_toolset" || strings.HasPrefix(kind, "computer_toolset_") || strings.HasPrefix(kind, "browser_toolset_") {
+		defaults, _ := tool["default_config"].(map[string]any)
+		if defaults["defer_loading"] == true {
+			return true
+		}
+		configs, _ := tool["configs"].(map[string]any)
+		for _, raw := range configs {
+			config, _ := raw.(map[string]any)
+			if config["defer_loading"] == true {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasToolSearchHistory(messages []any) bool {
+	for _, rawMessage := range messages {
+		message, _ := rawMessage.(map[string]any)
+		content, _ := message["content"].([]any)
+		for _, rawBlock := range content {
+			block, _ := rawBlock.(map[string]any)
+			switch block["type"] {
+			case "tool_reference", "tool_search_tool_result":
+				return true
+			case "tool_result":
+				items, _ := block["content"].([]any)
+				for _, raw := range items {
+					item, _ := raw.(map[string]any)
+					if item["type"] == "tool_reference" {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func renameToolReference(value map[string]any, renamed map[string]string) bool {
