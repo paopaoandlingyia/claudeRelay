@@ -170,6 +170,18 @@ func TestAccountProxyAdminAndAllRequestPaths(t *testing.T) {
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/v1/messages/count_tokens":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if _, exists := body["system"]; exists {
+				t.Errorf("account check added system content: %v", body["system"])
+			}
+			if _, exists := body["metadata"]; exists {
+				t.Error("account check added metadata")
+			}
+			io.WriteString(w, `{"input_tokens":1}`)
 		case "/token":
 			io.WriteString(w, `{"access_token":"fresh","refresh_token":"refresh","expires_in":3600,"account":{"uuid":"33333333-3333-4333-8333-333333333333"}}`)
 		case "/api/oauth/usage":

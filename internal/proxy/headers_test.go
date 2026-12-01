@@ -130,7 +130,7 @@ func TestForwardStripsBrowserOnlyHeaders(t *testing.T) {
 							t.Errorf("upstream %s = %q, want %q", header, got, want)
 						}
 					}
-					if key == "downstream-key" && !classifyClientHeaders(r.Header).Evidence.hasCompleteHeaders() {
+					if key == "downstream-key" && test.path == "/v1/messages" && !classifyClientHeaders(r.Header).Evidence.hasCompleteHeaders() {
 						t.Error("compatible request sent incomplete Claude Code headers")
 					}
 					if r.URL.Path != test.path {

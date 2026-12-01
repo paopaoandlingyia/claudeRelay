@@ -549,24 +549,13 @@ func (s *Server) checkAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body := []byte(`{"model":"` + checkModel + `","messages":[{"role":"user","content":"ping"}]}`)
-	parsed, err := parseRequestBody(body)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "api_error", "failed to build check request")
-		return
-	}
-	attributed, err := addSubscriptionAttribution(parsed, http.Header{}, account.Credential, attributionOptions{})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "api_error", "failed to build check request")
-		return
-	}
-
+	const body = `{"model":"` + checkModel + `","messages":[{"role":"user","content":"ping"}]}`
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	target := *s.upstream
 	target.Path = strings.TrimRight(s.upstream.Path, "/") + "/v1/messages/count_tokens"
 	target.RawQuery = "beta=true"
-	request, err := http.NewRequestWithContext(withAccountExit(ctx, account), http.MethodPost, target.String(), bytes.NewReader(attributed.Body))
+	request, err := http.NewRequestWithContext(withAccountExit(ctx, account), http.MethodPost, target.String(), strings.NewReader(body))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "api_error", "failed to build check request")
 		return

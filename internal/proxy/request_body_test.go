@@ -65,7 +65,7 @@ func TestRequestAttributionPreservesRetryBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	headers := http.Header{claudeCodeSessionHeader: []string{"original-session"}}
-	options := attributionOptions{IncludeMetadata: true, AlignGeneratedFields: true}
+	options := attributionOptions{AlignGeneratedFields: true}
 	var previous []byte
 	for _, cred := range []credential.Credential{
 		{DeviceID: "device-a", AccountUUID: "account-a"},

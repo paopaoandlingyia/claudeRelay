@@ -13,7 +13,7 @@ round-robin rotation, or Claude Code prompt injection.
 - `GET /v1/models` and `GET /v1/models/{model_id}`, read from Anthropic through an account and
   cached
 - Transparent JSON and SSE responses unless an optional response transformation is enabled
-- Minimum subscription attribution for ordinary Anthropic requests
+- Minimum subscription attribution for `POST /v1/messages`
 - Caller-owned billing and metadata fields preserved without interpreting unknown fields
 - Sticky-first account selection, in-process load-aware routing for new sessions, strict local
   admission limits, and one bounded transient failover
@@ -621,10 +621,10 @@ account because of a local admission limit.
 - An existing billing block or `metadata.user_id` is preserved.
 - Unknown caller-owned billing fields are passed through without validation and have no effect on
   classification, account selection, pinning, or failover.
-- Otherwise the relay prepends the smallest billing block demonstrated by the current tests and
-  adds a JSON-string user identity with stable account/device identifiers.
-- Token-count requests receive the same billing block but no metadata, because that endpoint's
-  schema rejects metadata. The returned count therefore includes the billing text sent to models.
+- On `/v1/messages`, the relay fills in missing attribution with a minimum billing block and
+  a JSON-string user identity with stable account/device identifiers.
+- `/v1/messages/count_tokens` skips subscription attribution. Its token count includes billing
+  text only when the caller supplies it.
 - `X-Claude-Code-Session-Id`, `X-Claude-Session-Id`, `X-Session-Id`, or `Session-Id` produces a
   stable pseudonymous session UUID. The official Claude Code header takes precedence. Without one,
   the cache-affinity routing key still preserves cache locality but does not count as an active

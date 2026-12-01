@@ -78,8 +78,8 @@ func TestCompressionForward(t *testing.T) {
 					if !bytes.Equal(want, got) {
 						t.Error("message/image bytes changed")
 					}
-					if _, ok := body["system"]; !ok {
-						t.Error("missing attribution after decoding")
+					if _, ok := body["system"]; ok != (path == "/v1/messages") {
+						t.Errorf("unexpected attribution after decoding %s: system present=%v", path, ok)
 					}
 					w.Header().Set("Content-Type", "application/json")
 					if strings.HasSuffix(path, "count_tokens") {

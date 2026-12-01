@@ -398,9 +398,9 @@ func (s *Server) forward(w http.ResponseWriter, incoming *http.Request) {
 		fail(http.StatusBadRequest, "invalid_request_error", err.Error())
 		return
 	}
-	includeMetadata := incoming.URL.Path == "/v1/messages"
+	isMessages := incoming.URL.Path == "/v1/messages"
 	var refusalKeys refusalFingerprints
-	if includeMetadata {
+	if isMessages {
 		refusalKeys, err = s.refusalGuard.fingerprints(parsed.root, incoming.Header, ingress.Name)
 		if err != nil {
 			fail(http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -555,14 +555,18 @@ func (s *Server) forward(w http.ResponseWriter, incoming *http.Request) {
 			continue
 		}
 		selected.Account = freshAccount
-		attributed, transformErr := addSubscriptionAttribution(parsed, incoming.Header, selected.Account.Credential, attributionOptions{
-			IncludeMetadata:      includeMetadata,
-			IncludeSessionHeader: ingress.Name == ingressCompatible,
-			SessionSeed:          route.ConversationKey,
-			AlignGeneratedFields: ingress.AlignGeneratedAttribution,
-		})
-		if transformErr != nil {
-			fail(http.StatusBadRequest, "invalid_request_error", transformErr.Error())
+		var attributed subscriptionAttribution
+		if isMessages {
+			attributed, err = addSubscriptionAttribution(parsed, incoming.Header, selected.Account.Credential, attributionOptions{
+				IncludeSessionHeader: ingress.Name == ingressCompatible,
+				SessionSeed:          route.ConversationKey,
+				AlignGeneratedFields: ingress.AlignGeneratedAttribution,
+			})
+		} else {
+			attributed.Body, err = parsed.bytes()
+		}
+		if err != nil {
+			fail(http.StatusBadRequest, "invalid_request_error", err.Error())
 			return
 		}
 		switch {

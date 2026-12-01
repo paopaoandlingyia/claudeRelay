@@ -38,7 +38,6 @@ type attributionUserID struct {
 }
 
 type attributionOptions struct {
-	IncludeMetadata      bool
 	IncludeSessionHeader bool
 	SessionSeed          string
 	AlignGeneratedFields bool
@@ -83,32 +82,30 @@ func addSubscriptionAttribution(body *requestBody, headers http.Header, cred cre
 		changed = true
 	}
 
-	if options.IncludeMetadata {
-		metadata, err := metadataObject(root["metadata"])
+	metadata, err := metadataObject(root["metadata"])
+	if err != nil {
+		return subscriptionAttribution{}, err
+	}
+	if existing, _ := metadata["user_id"].(string); strings.TrimSpace(existing) == "" {
+		sessionID, err := attributionSessionID(headers, cred.DeviceID, options.SessionSeed)
 		if err != nil {
 			return subscriptionAttribution{}, err
 		}
-		if existing, _ := metadata["user_id"].(string); strings.TrimSpace(existing) == "" {
-			sessionID, err := attributionSessionID(headers, cred.DeviceID, options.SessionSeed)
-			if err != nil {
-				return subscriptionAttribution{}, err
-			}
-			value, err := json.Marshal(attributionUserID{
-				DeviceID:    cred.DeviceID,
-				AccountUUID: cred.AccountUUID,
-				SessionID:   sessionID,
-			})
-			if err != nil {
-				return subscriptionAttribution{}, fmt.Errorf("encode metadata user identity: %w", err)
-			}
-			// The next account attempt must see the caller's original metadata.
-			metadata = cloneMap(metadata)
-			metadata["user_id"] = string(value)
-			root["metadata"] = metadata
-			changed = true
-			if options.AlignGeneratedFields && strings.TrimSpace(headers.Get(claudeCodeSessionHeader)) != "" {
-				result.SessionHeader = sessionID
-			}
+		value, err := json.Marshal(attributionUserID{
+			DeviceID:    cred.DeviceID,
+			AccountUUID: cred.AccountUUID,
+			SessionID:   sessionID,
+		})
+		if err != nil {
+			return subscriptionAttribution{}, fmt.Errorf("encode metadata user identity: %w", err)
+		}
+		// The next account attempt must see the caller's original metadata.
+		metadata = cloneMap(metadata)
+		metadata["user_id"] = string(value)
+		root["metadata"] = metadata
+		changed = true
+		if options.AlignGeneratedFields && strings.TrimSpace(headers.Get(claudeCodeSessionHeader)) != "" {
+			result.SessionHeader = sessionID
 		}
 	}
 	if options.IncludeSessionHeader {

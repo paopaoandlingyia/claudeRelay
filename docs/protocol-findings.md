@@ -57,8 +57,7 @@ was added; cross-session refusal-content cooldown remains deferred.
 - **Acceptance test:** a Haiku 4.5 token-count request reported 8 input tokens without attribution
   and 41 with the current minimum billing block, so that block contributes 33 input tokens.
 - **Acceptance test:** `/v1/messages/count_tokens` rejects `metadata` with
-  `metadata: Extra inputs are not permitted`. The relay therefore adds billing attribution but not
-  metadata on that endpoint.
+  `metadata: Extra inputs are not permitted`.
 - The relay supports native Anthropic request and response shapes only.
 
 ## Model acceptance matrix
@@ -190,7 +189,7 @@ does not by itself prove how Anthropic classified subscription usage.
    instructions.
 4. Keep the transformer idempotent.
 
-For an ordinary request, `system` is normalized as follows:
+For `/v1/messages`, the relay normalizes `system` as follows:
 
 | Incoming `system` | Upstream `system` |
 | --- | --- |
@@ -201,9 +200,8 @@ For an ordinary request, `system` is normalized as follows:
 This normalization is not applied when a billing block already exists. Unknown fields in that
 block are not interpreted by the relay.
 
-For `/v1/messages/count_tokens`, the same system normalization is applied so its result includes
-the billing block that the corresponding Messages request would send. Metadata is not added because
-the count-tokens schema rejects it, and metadata does not contribute prompt tokens.
+For `/v1/messages/count_tokens`, the relay preserves the caller's `system` content and skips
+subscription attribution. This also applies to account checks that use the token-count endpoint.
 
 ## OAuth subscription usage surface
 

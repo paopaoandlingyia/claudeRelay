@@ -20,20 +20,17 @@ func TestExperimentalAttributionAlignsOnlyGeneratedFields(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		key         string
-		path        string
 		body        string
 		ua          string
 		wantVersion string
 		wantAligned bool
 	}{
-		{"experimental", "experimental-downstream-key", "/v1/messages", plainBody, cliUA, "2.1.295", true},
-		{"compatible aligns outgoing session", "downstream-key", "/v1/messages", plainBody, cliUA, defaultClaudeCodeVersion, true},
-		{"ordinary UA preserved", "experimental-downstream-key", "/v1/messages", plainBody, "third-party-sdk/1.0", defaultClaudeCodeVersion, true},
-		{"malformed CLI release not inferred", "experimental-downstream-key", "/v1/messages", plainBody, "claude-cli/2.1.295unknown", defaultClaudeCodeVersion, true},
-		{"caller billing and business identity preserved", "experimental-downstream-key", "/v1/messages", opaqueBody, cliUA, "2.1.219.abc", false},
-		{"caller structured identity preserved", "experimental-downstream-key", "/v1/messages", identityBody, cliUA, "2.1.295", false},
-		{"count tokens has no metadata", "experimental-downstream-key", "/v1/messages/count_tokens", plainBody, cliUA, "2.1.295", false},
-		{"official count tokens unchanged", "official-downstream-key", "/v1/messages/count_tokens", plainBody, cliUA, defaultClaudeCodeVersion, false},
+		{"experimental", "experimental-downstream-key", plainBody, cliUA, "2.1.295", true},
+		{"compatible aligns outgoing session", "downstream-key", plainBody, cliUA, defaultClaudeCodeVersion, true},
+		{"ordinary UA preserved", "experimental-downstream-key", plainBody, "third-party-sdk/1.0", defaultClaudeCodeVersion, true},
+		{"malformed CLI release not inferred", "experimental-downstream-key", plainBody, "claude-cli/2.1.295unknown", defaultClaudeCodeVersion, true},
+		{"caller billing and business identity preserved", "experimental-downstream-key", opaqueBody, cliUA, "2.1.219.abc", false},
+		{"caller structured identity preserved", "experimental-downstream-key", identityBody, cliUA, "2.1.295", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sessions []string
@@ -56,10 +53,7 @@ func TestExperimentalAttributionAlignsOnlyGeneratedFields(t *testing.T) {
 			defer upstream.Close()
 			server := newTestServer(t, upstream.URL, 4096)
 			for range 2 {
-				request := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
-				if tc.key == "official-downstream-key" {
-					setOfficialClaudeCodeTestHeaders(request)
-				}
+				request := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(tc.body))
 				request.Header.Set("x-api-key", tc.key)
 				request.Header.Set("User-Agent", tc.ua)
 				request.Header.Set(claudeCodeSessionHeader, originalSession)
@@ -95,11 +89,6 @@ func TestExperimentalAttributionAlignsOnlyGeneratedFields(t *testing.T) {
 			} else if sessions[0] != originalSession || sessions[1] != originalSession {
 				t.Fatalf("caller session header changed: %v", sessions)
 			}
-			if tc.path == "/v1/messages/count_tokens" {
-				if _, exists := first["metadata"]; exists {
-					t.Fatal("count_tokens gained unsupported metadata")
-				}
-			}
 			if tc.body == identityBody && decodeUserID(t, first).DeviceID != "caller-device" {
 				t.Fatal("caller-provided identity was replaced")
 			}
@@ -117,7 +106,7 @@ func TestExperimentalAttributionPreservesCallerCCHWhenAddingMetadata(t *testing.
 	} {
 		headers.Set("User-Agent", "claude-cli/2.1.295 (external, cli)")
 		body := []byte(`{"system":[{"type":"text","text":"` + billing + `"}],"messages":[]}`)
-		attributed, err := addSubscriptionAttribution(parseTestRequest(t, body), headers, cred, attributionOptions{IncludeMetadata: true, AlignGeneratedFields: true})
+		attributed, err := addSubscriptionAttribution(parseTestRequest(t, body), headers, cred, attributionOptions{AlignGeneratedFields: true})
 		if err != nil {
 			t.Fatal(err)
 		}
